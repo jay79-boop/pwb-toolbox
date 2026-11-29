@@ -449,7 +449,15 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.6+'s own _empty_frame() returns a columnless, empty
+    # DataFrame for a zero-match page under this fv-table markup (no ssr_data,
+    # no legacy screener_table for it to fall back to) instead of None --
+    # confirmed against finvizfinance 1.7.1, installed from the unpinned
+    # requirement in requirements.txt. Every caller here (render_screener,
+    # screener_tickers, exclude_etfs) already treats None and an empty frame
+    # the same way, so normalize at the boundary rather than at each caller.
+    return None if df is None or df.empty else df
 
 
 def _recover_industry(soup) -> str | None:
