@@ -387,10 +387,16 @@ def fetch_screener(
 
     class _FvTableOverview(Overview):
         def _get_page(self, soup) -> int:
+            # finviz dropped the "fv-table_pager-page" class from the page
+            # anchors (confirmed live 2026-11-30) -- they're now plain <a
+            # aria-label="Page N"> inside the pager nav, with no class in
+            # common across current/other pages. Matching on aria-label
+            # alone, scoped to the pager nav, survives that kind of
+            # unstyled-attribute churn better than a specific class name.
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            for a in soup.select(".fv-table_pager a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
@@ -449,7 +455,13 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1 (was 1.5.0) changed Base._empty_frame to return an
+    # empty DataFrame instead of None on zero matches (confirmed live
+    # 2026-11-30) -- normalize back to None so the None-on-zero-matches
+    # contract this module's other callers and comments already rely on
+    # still holds regardless of which finvizfinance version is installed.
+    return None if df is None or df.empty else df
 
 
 def _recover_industry(soup) -> str | None:

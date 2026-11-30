@@ -542,6 +542,76 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
+_FV_TABLE_PAGE_1_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="AAPL">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="AAPL"><a>AAPL</a></div>
+  </div>
+</div>
+<nav class="fv-table_pager" aria-label="Pagination">
+  <div class="fv-table_pager-nav">
+    <a aria-label="Previous page" aria-disabled="true">prev</a>
+    <a aria-current="page" aria-label="Page 1" class="border-highlight bg-accent">1</a>
+    <a aria-label="Page 2" class="text-link">2</a>
+    <a aria-label="Next page" class="text-link">next</a>
+  </div>
+</nav>
+"""
+
+_FV_TABLE_PAGE_2_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="GOOG">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="GOOG"><a>GOOG</a></div>
+  </div>
+</div>
+<nav class="fv-table_pager" aria-label="Pagination">
+  <div class="fv-table_pager-nav">
+    <a aria-label="Previous page" class="text-link">prev</a>
+    <a aria-label="Page 1" class="text-link">1</a>
+    <a aria-current="page" aria-label="Page 2" class="border-highlight bg-accent">2</a>
+    <a aria-label="Next page" aria-disabled="true">next</a>
+  </div>
+</nav>
+"""
+
+
+def test_fetch_screener_paginates_with_the_classless_page_anchor_markup(monkeypatch):
+    """finviz dropped the "fv-table_pager-page" class from the per-page
+    pager anchors (confirmed live 2026-11-30) -- they're now plain <a
+    aria-label="Page N"> with no class in common across pages. A selector
+    still scoped to that old class sees only page 1 and silently truncates
+    every multi-page screener fetch (the S&P 500 heat map went from ~500
+    tiles to 20). Pin pagination across two pages using the current,
+    classless markup so a future rename shows up here, offline."""
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    pages = [
+        BeautifulSoup(_FV_TABLE_PAGE_1_HTML, "lxml"),
+        BeautifulSoup(_FV_TABLE_PAGE_2_HTML, "lxml"),
+    ]
+    calls = {"n": 0}
+
+    def fake_web_scrap(url, params=None):
+        soup = pages[min(calls["n"], len(pages) - 1)]
+        calls["n"] += 1
+        return soup
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_web_scrap)
+    df = finviz_scan.fetch_screener({}, limit=-1)
+    assert list(df["Ticker"]) == ["AAPL", "GOOG"]
+
+
 def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
