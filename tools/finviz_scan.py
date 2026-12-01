@@ -397,6 +397,13 @@ def fetch_screener(
                     continue
             return last
 
+        def _empty_frame(self, soup):
+            # Base._empty_frame falls back to pd.DataFrame() here because the
+            # new fv-table_* markup has neither _ssr_data nor a
+            # table.screener_table for it to detect -- but callers (finviz_dash.py,
+            # exclude_etfs) depend on the documented None-on-0-matches contract.
+            return None
+
         def _header_cells(self, soup):
             return [
                 c
