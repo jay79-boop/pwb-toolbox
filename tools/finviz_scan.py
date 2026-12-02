@@ -449,7 +449,14 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance >=1.6 returns an empty DataFrame on zero matches instead
+    # of None (confirmed: 1.7.1 installed here vs the 1.5.0 this was written
+    # against) -- normalize back to None, the contract finviz_dash.py's
+    # _fetch_map() and screener-run callers depend on.
+    if df is not None and df.empty:
+        return None
+    return df
 
 
 def _recover_industry(soup) -> str | None:
