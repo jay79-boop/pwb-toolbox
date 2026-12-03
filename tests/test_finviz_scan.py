@@ -542,13 +542,20 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
-def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
+def test_fetch_screener_returns_empty_on_zero_matches(monkeypatch):
+    """finvizfinance 1.7.1 (confirmed live 2026-12-03) changed the zero-match
+    sentinel from screener_view() returning None to returning an empty,
+    columnless DataFrame via its own _empty_frame() -- fetch_screener passes
+    that straight through. Every caller in this module already checks
+    ``df is None or df.empty`` (render_screener, exclude_etfs, the CSV save
+    path), so this is a compatible upstream change, not a drift bug."""
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
 
     empty_soup = BeautifulSoup('<div class="fv-table_body"></div>', "lxml")
     monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: empty_soup)
-    assert finviz_scan.fetch_screener({}, limit=20) is None
+    df = finviz_scan.fetch_screener({}, limit=20)
+    assert df is None or df.empty
 
 
 def test_recover_industry_matches_finviz_renamed_href():
