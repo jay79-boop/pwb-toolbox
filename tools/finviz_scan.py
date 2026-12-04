@@ -387,10 +387,15 @@ def fetch_screener(
 
     class _FvTableOverview(Overview):
         def _get_page(self, soup) -> int:
+            # finviz dropped the page-link anchors' "fv-table_pager-page"
+            # class (confirmed live 2026-12-04); they're now bare
+            # <a aria-label="Page N"> with no identifying class, so the old
+            # class-qualified selector matched nothing and every screener
+            # call silently truncated to page 1 (20 rows) no matter `limit`.
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            for a in soup.select("a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:

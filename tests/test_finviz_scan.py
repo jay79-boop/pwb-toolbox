@@ -523,6 +523,78 @@ def _fv_table_soup():
     return BeautifulSoup(_FV_TABLE_HTML, "lxml")
 
 
+# finviz dropped the "fv-table_pager-page" class from the page-link anchors
+# (confirmed live 2026-12-04) -- they are now bare <a aria-label="Page N">
+# with no identifying class. The old class-qualified selector in _get_page
+# matched nothing, so every screener call silently thought there was only
+# one page and truncated to 20 rows no matter what `limit` asked for. This
+# pins the fix (selector widened to aria-label alone) against a static,
+# classless pager snapshot, offline, with two pages so the bug (stuck on
+# page 1) would show up as a 2-row result instead of 4.
+_FV_TABLE_HTML_PAGE_1 = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="AAPL">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="AAPL">
+      <a><span>AAPL</span><span>AAPL</span></a>
+    </div>
+  </div>
+  <div class="fv-table_row" data-row-key="MSFT">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="MSFT">
+      <a><span>MSFT</span><span>MSFT</span></a>
+    </div>
+  </div>
+</div>
+<nav>
+  <a aria-label="Page 1">1</a>
+  <a aria-label="Page 2" href="?r=21">2</a>
+</nav>
+"""
+
+_FV_TABLE_HTML_PAGE_2 = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="GOOG">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="GOOG">
+      <a><span>GOOG</span><span>GOOG</span></a>
+    </div>
+  </div>
+  <div class="fv-table_row" data-row-key="AMZN">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="AMZN">
+      <a><span>AMZN</span><span>AMZN</span></a>
+    </div>
+  </div>
+</div>
+<nav>
+  <a aria-label="Page 1">1</a>
+  <a aria-label="Page 2" href="?r=21">2</a>
+</nav>
+"""
+
+
+def test_fetch_screener_follows_pagination_without_pager_class(monkeypatch):
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    def fake_web_scrap(url, params=None):
+        page_2 = bool(params and params.get("r", 1) > 1)
+        html = _FV_TABLE_HTML_PAGE_2 if page_2 else _FV_TABLE_HTML_PAGE_1
+        return BeautifulSoup(html, "lxml")
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_web_scrap)
+    monkeypatch.setattr(fv_base, "sleep", lambda _secs: None)
+    df = finviz_scan.fetch_screener({}, limit=100)
+    assert list(df["Ticker"]) == ["AAPL", "MSFT", "GOOG", "AMZN"]
+
+
 def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     import finvizfinance.screener.base as fv_base
 
@@ -542,13 +614,20 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
-def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
+def test_fetch_screener_returns_empty_frame_on_zero_matches(monkeypatch):
+    # finvizfinance 1.5.0 returned None here; 1.7.1 (confirmed live
+    # 2026-12-04: +Large cap + Under $1 price is a real zero-match filter
+    # combo) returns an empty-but-well-formed DataFrame instead. Every
+    # caller already treats "empty" and "None" the same way, so this pins
+    # the current, real contract rather than a stale one.
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
 
     empty_soup = BeautifulSoup('<div class="fv-table_body"></div>', "lxml")
     monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: empty_soup)
-    assert finviz_scan.fetch_screener({}, limit=20) is None
+    df = finviz_scan.fetch_screener({}, limit=20)
+    assert df is not None
+    assert df.empty
 
 
 def test_recover_industry_matches_finviz_renamed_href():
