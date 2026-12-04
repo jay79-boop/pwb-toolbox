@@ -165,7 +165,7 @@ def _fetch_map() -> dict:
     frame = finviz_scan.fetch_screener(
         {"Index": "S&P 500"}, limit=500, order="Ticker", ascend=True
     )
-    if frame is None:  # finvizfinance returns None on 0 matches, not an empty frame
+    if frame is None or frame.empty:  # finvizfinance 1.7.1: empty frame on 0 matches
         return {"sectors": [], "skipped": 0, "fetched_at": _et_str()}
     sectors: dict[str, dict] = {}
     skipped = 0
@@ -423,7 +423,7 @@ def _screener_payload(
         )
         fetched = (
             0 if df is None else len(df)
-        )  # finvizfinance returns None on 0 matches
+        )  # len() is 0 for both None (old finvizfinance) and an empty frame (1.7.1)
         if preset in finviz_scan.STOCK_ONLY_PRESETS:
             df = finviz_scan.exclude_etfs(df)
         rows = [] if df is None else df.to_dict(orient="records")
