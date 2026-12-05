@@ -449,7 +449,13 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    result = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1's own zero-match fallback (_empty_frame) now keeps
+    # the SSR island's column headers instead of handing back a bare,
+    # columnless frame (confirmed live 2026-12-05) -- still not None, which
+    # is the contract finviz_dash.py's two callers rely on. Normalize here
+    # rather than touch every caller.
+    return None if result is None or result.empty else result
 
 
 def _recover_industry(soup) -> str | None:
