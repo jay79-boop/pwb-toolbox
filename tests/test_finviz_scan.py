@@ -542,6 +542,77 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
+# finviz's pager page-number links dropped the "fv-table_pager-page" class
+# (confirmed live 2026-12-06): they're now bare <a aria-label="Page N"> inside
+# "fv-table_pager-nav", alongside "Previous page"/"Next page" anchors that
+# don't start with "Page ". _get_page's old class-scoped selector matched
+# nothing against this, so every screener call silently capped at one page
+# (20 rows) no matter the limit -- no exception, no empty result, just a
+# quietly truncated DataFrame. This pins the fix across two pages.
+_FV_TABLE_PAGE1_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="AAPL">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="AAPL">
+      <a><span>AAPL</span><span>AAPL</span></a>
+    </div>
+  </div>
+</div>
+<nav aria-label="Pagination" class="fv-table_pager">
+  <div class="fv-table_pager-nav">
+    <a aria-disabled="true" aria-label="Previous page">prev</a>
+    <a aria-current="page" aria-label="Page 1">1</a>
+    <a aria-label="Page 2">2</a>
+    <a aria-label="Next page">next</a>
+  </div>
+</nav>
+"""
+
+_FV_TABLE_PAGE2_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="MSFT">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="MSFT">
+      <a><span>MSFT</span><span>MSFT</span></a>
+    </div>
+  </div>
+</div>
+<nav aria-label="Pagination" class="fv-table_pager">
+  <div class="fv-table_pager-nav">
+    <a aria-label="Previous page">prev</a>
+    <a aria-label="Page 1">1</a>
+    <a aria-current="page" aria-label="Page 2">2</a>
+    <a aria-label="Next page">next</a>
+  </div>
+</nav>
+"""
+
+
+def test_fetch_screener_follows_pager_past_page_one(monkeypatch):
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    pages = [
+        BeautifulSoup(_FV_TABLE_PAGE1_HTML, "lxml"),
+        BeautifulSoup(_FV_TABLE_PAGE2_HTML, "lxml"),
+    ]
+    calls = iter(pages)
+    monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: next(calls))
+    monkeypatch.setattr(fv_base, "sleep", lambda secs: None)
+
+    df = finviz_scan.fetch_screener({}, limit=40)
+    assert df is not None
+    assert list(df["Ticker"]) == ["AAPL", "MSFT"]  # page 2 was actually fetched
+
+
 def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup

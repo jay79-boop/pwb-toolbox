@@ -387,10 +387,16 @@ def fetch_screener(
 
     class _FvTableOverview(Overview):
         def _get_page(self, soup) -> int:
+            """The pager's page-number links dropped their
+            ``fv-table_pager-page`` class (confirmed live 2026-12-06): they are
+            now bare ``<a aria-label="Page N">`` inside ``.fv-table_pager-nav``,
+            indistinguishable from any other anchor except by that aria-label.
+            Matching on the class alone silently capped every screener result
+            at one page (20 rows) regardless of ``limit``, with no exception."""
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            for a in soup.select(".fv-table_pager-nav a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
@@ -449,7 +455,13 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1's Base.screener_view() started returning an empty,
+    # columnless DataFrame on zero matches via Base._empty_frame() (confirmed
+    # against 1.7.1; older releases returned None), which every caller in
+    # this module and finviz_dash.py still checks for with `df is None`.
+    # Normalize back to None so that contract keeps holding.
+    return None if df is None or df.empty else df
 
 
 def _recover_industry(soup) -> str | None:
