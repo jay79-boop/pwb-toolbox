@@ -449,7 +449,12 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    result = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1's Base._empty_frame returns an empty pd.DataFrame()
+    # on zero matches; 1.5.0 (what this was written against) returned None.
+    # Normalize here so our documented None-on-zero-matches contract holds
+    # regardless of which finvizfinance version is installed.
+    return None if result is None or result.empty else result
 
 
 def _recover_industry(soup) -> str | None:
