@@ -390,7 +390,13 @@ def fetch_screener(
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            # finviz dropped the "fv-table_pager-page" class from these links
+            # (confirmed live 2026-12-08) -- matching on it made every pager
+            # link invisible, so _get_page always returned 1 and every
+            # preset with more than one page (self.size rows) was silently
+            # truncated to page 1. The aria-label is the only part of this
+            # that's still stable; scope to the pager nav, not the class.
+            for a in soup.select(".fv-table_pager a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
@@ -449,7 +455,12 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance's own _empty_frame returns an empty DataFrame (not None)
+    # for the new fv-table markup, since it never has the old screener_table
+    # it checks for -- normalize here so callers' "df is None on 0 matches"
+    # contract (finviz_dash.py's _fetch_map/_screener_payload) still holds.
+    return None if df is None or df.empty else df
 
 
 def _recover_industry(soup) -> str | None:

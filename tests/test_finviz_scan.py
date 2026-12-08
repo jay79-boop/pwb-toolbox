@@ -511,10 +511,21 @@ _FV_TABLE_HTML = """
 </div>
 <nav class="fv-table_pager">
   <div class="fv-table_pager-pages">
-    <a aria-label="Page 1" class="fv-table_pager-page">1</a>
+    <a aria-label="Page 1" class="border-highlight bg-accent-subtle">1</a>
   </div>
 </nav>
 """
+
+# Same single-page markup as above, but with a second page link whose class
+# carries no "fv-table_pager-page" marker at all -- that class disappeared
+# from finviz's own pager (confirmed live 2026-12-08); only the aria-label
+# is still stable. Pins that _get_page reads the page count from aria-label
+# alone, not from a class that no longer exists.
+_FV_TABLE_HTML_MULTI_PAGE = _FV_TABLE_HTML.replace(
+    '<a aria-label="Page 1" class="border-highlight bg-accent-subtle">1</a>',
+    '<a aria-label="Page 1" class="border-highlight bg-accent-subtle">1</a>'
+    '<a aria-label="Page 2" class="border-transparent text-link">2</a>',
+)
 
 
 def _fv_table_soup():
@@ -549,6 +560,34 @@ def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     empty_soup = BeautifulSoup('<div class="fv-table_body"></div>', "lxml")
     monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: empty_soup)
     assert finviz_scan.fetch_screener({}, limit=20) is None
+
+
+def test_fetch_screener_follows_pager_without_the_old_page_class(monkeypatch):
+    """finviz dropped the "fv-table_pager-page" class from its pager links
+    (confirmed live 2026-12-08) -- a _get_page that required that class
+    always saw 0 page links and returned 1, so every preset matching more
+    than one page of results was silently truncated to page 1. This pins
+    that a second page link with no such class still gets followed."""
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    page_two_html = _FV_TABLE_HTML_MULTI_PAGE.replace(
+        '<div class="fv-table_row" data-row-key="AAPL">',
+        '<div class="fv-table_row" data-row-key="GOOG">',
+    ).replace('data-ticker="AAPL"', 'data-ticker="GOOG"')
+
+    calls = []
+
+    def fake_web_scrap(url, params=None):
+        calls.append(dict(params or {}))
+        if len(calls) == 1:
+            return BeautifulSoup(_FV_TABLE_HTML_MULTI_PAGE, "lxml")
+        return BeautifulSoup(page_two_html, "lxml")
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_web_scrap)
+    df = finviz_scan.fetch_screener({}, limit=40)  # > one page's worth (20)
+    assert len(calls) == 2  # page 1 and page 2 both fetched
+    assert "GOOG" in list(df["Ticker"])  # page 2's row made it into the result
 
 
 def test_recover_industry_matches_finviz_renamed_href():
