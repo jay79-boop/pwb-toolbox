@@ -449,7 +449,15 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # Base._empty_frame (not overridden here) only recognizes the old
+    # table.screener_table markup, so on the new fv-table grid it always
+    # falls through to a columnless pd.DataFrame() on zero matches -- even
+    # though the page itself still rendered real header cells. Normalize
+    # that to None, the contract callers (and the zero-match test) rely on.
+    if df is not None and df.empty:
+        return None
+    return df
 
 
 def _recover_industry(soup) -> str | None:
