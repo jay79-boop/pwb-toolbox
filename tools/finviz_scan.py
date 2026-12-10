@@ -449,7 +449,12 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1 added Base._empty_frame(), which screener_view now
+    # returns on a zero-match page instead of None (confirmed live
+    # 2026-12-10) -- normalize back to the documented None-on-zero-matches
+    # contract every caller in this file and finviz_dash.py is built on.
+    return None if df is None or df.empty else df
 
 
 def _recover_industry(soup) -> str | None:
