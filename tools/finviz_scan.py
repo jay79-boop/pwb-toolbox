@@ -369,7 +369,7 @@ def fetch_screener(
     order: str = "Ticker",
     limit: int = 100,
     ascend: bool = True,
-) -> pd.DataFrame:
+) -> pd.DataFrame | None:
     """finviz.com rebuilt its screener page as a virtualized ``fv-table_*``
     div grid (confirmed live 2026-10-29), dropping the
     ``table.screener_table`` / ``#pageSelect`` markup finvizfinance 1.5.0
@@ -449,7 +449,14 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    result = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1 upgraded screener_view's own zero-match path to
+    # return an empty DataFrame (SSR/grid parsing, not our _FvTableOverview
+    # hack) rather than raise or stay None -- confirmed live 2026-12-11.
+    # Collapse that back to None so every caller's long-standing "None means
+    # zero matches" contract (finviz_dash.py's _fetch_map/_screener_payload,
+    # this module's own CSV/vet gating) keeps working unchanged.
+    return None if result is None or result.empty else result
 
 
 def _recover_industry(soup) -> str | None:
