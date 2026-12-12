@@ -397,6 +397,15 @@ def fetch_screener(
                     continue
             return last
 
+        def _empty_frame(self, soup):
+            # Base._empty_frame falls back to upstream's old-markup check
+            # (``table.screener_table`` / SSR data), neither of which this
+            # grid has, so it always returned an empty, columnless DataFrame
+            # here instead of None -- _get_page already confirmed zero
+            # ``.fv-table_row`` matches before this hook runs, so there is
+            # nothing left to parse.
+            return None
+
         def _header_cells(self, soup):
             return [
                 c
