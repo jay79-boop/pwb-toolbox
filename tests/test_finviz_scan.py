@@ -551,6 +551,58 @@ def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     assert finviz_scan.fetch_screener({}, limit=20) is None
 
 
+def _fv_page_soup(row_key: str, has_next_page: bool):
+    from bs4 import BeautifulSoup
+
+    # Pins finviz's current pager markup (confirmed live 2026-12-13): the
+    # page links sit in a plain .fv-table_pager-nav with no
+    # "fv-table_pager-page" class -- a selector that requires that class
+    # finds no links at all, so _get_page falls back to 1 and every
+    # screener call silently truncates to the first page regardless of
+    # `limit`, no matter how many matches finviz actually has.
+    pager = """
+      <div class="fv-table_pager-nav">
+        <a aria-label="Page 1">1</a>
+        {page2}
+      </div>
+    """.format(page2='<a aria-label="Page 2">2</a>' if has_next_page else "")
+    return BeautifulSoup(
+        f"""
+        <div class="fv-table_header-row">
+          <div class="fv-table_header-cell" data-column-id="ticker">
+            <span class="fv-table_header-label">Ticker</span>
+          </div>
+        </div>
+        <div class="fv-table_body">
+          <div class="fv-table_row" data-row-key="{row_key}">
+            <div class="fv-table_cell" data-column-id="ticker" data-ticker="{row_key}">
+              <a><span>{row_key}</span><span>{row_key}</span></a>
+            </div>
+          </div>
+        </div>
+        <nav class="fv-table_pager">{pager}</nav>
+        """,
+        "lxml",
+    )
+
+
+def test_fetch_screener_follows_pagination_without_the_pager_page_class(monkeypatch):
+    import finvizfinance.screener.base as fv_base
+
+    pages = [_fv_page_soup("AAPL", has_next_page=True), _fv_page_soup("MSFT", False)]
+    calls = {"n": 0}
+
+    def fake_web_scrap(url, params=None):
+        soup = pages[calls["n"]]
+        calls["n"] += 1
+        return soup
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_web_scrap)
+    df = finviz_scan.fetch_screener({}, limit=100)
+    assert df is not None
+    assert list(df["Ticker"]) == ["AAPL", "MSFT"]
+
+
 def test_recover_industry_matches_finviz_renamed_href():
     from bs4 import BeautifulSoup
 
