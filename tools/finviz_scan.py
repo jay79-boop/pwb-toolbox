@@ -390,7 +390,14 @@ def fetch_screener(
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            # finviz dropped the "fv-table_pager-page" class from the page
+            # links (confirmed live 2026-12-13) -- they're now plain <a
+            # aria-label="Page N"> inside .fv-table_pager-nav. Matching on the
+            # class alone found nothing, so `last` never left 1 and every
+            # screener call silently truncated to the first page (20 rows)
+            # no matter what `limit` asked for.
+            nav = soup.select_one(".fv-table_pager-nav") or soup
+            for a in nav.select("a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
@@ -449,7 +456,11 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # Base.screener_view's _empty_frame returns an empty DataFrame for a
+    # zero-match page (legitimate no-results, not Drift) -- callers here
+    # treat "no matches" as None, not an empty frame.
+    return None if df is None or df.empty else df
 
 
 def _recover_industry(soup) -> str | None:
