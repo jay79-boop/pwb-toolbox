@@ -542,6 +542,72 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
+def _fv_table_page_soup(
+    row_key: str, ticker: str, *, with_page_2_link: bool
+) -> "BeautifulSoup":
+    from bs4 import BeautifulSoup
+
+    pager = (
+        """
+<nav class="fv-table_pager">
+  <div class="fv-table_pager-nav">
+    <a aria-label="Page 1" href="?r=1">1</a>
+    <a aria-label="Page 2" href="?r=21">2</a>
+  </div>
+</nav>
+"""
+        if with_page_2_link
+        else """
+<nav class="fv-table_pager">
+  <div class="fv-table_pager-nav">
+    <a aria-label="Page 1" href="?r=1">1</a>
+  </div>
+</nav>
+"""
+    )
+    return BeautifulSoup(
+        f"""
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="{row_key}">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="{ticker}">
+      <a><span>{ticker}</span></a>
+    </div>
+  </div>
+</div>
+{pager}
+""",
+        "lxml",
+    )
+
+
+def test_fetch_screener_follows_pager_anchors_without_the_old_page_class(monkeypatch):
+    """finviz's pager anchors (confirmed live 2026-12-15) no longer carry a
+    dedicated fv-table_pager-page class -- they're bare <a aria-label="Page
+    N"> tags with generic utility classes now. A selector that required that
+    class found zero pager links, so _get_page always returned 1 and every
+    screener call silently truncated to the first page (20 rows) regardless
+    of `limit`. This pins page 2 actually being fetched."""
+    import finvizfinance.screener.base as fv_base
+
+    calls = {"n": 0}
+
+    def fake_web_scrap(url, params=None):
+        calls["n"] += 1
+        if (params or {}).get("r"):
+            return _fv_table_page_soup("MSFT", "MSFT", with_page_2_link=False)
+        return _fv_table_page_soup("AAPL", "AAPL", with_page_2_link=True)
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_web_scrap)
+    df = finviz_scan.fetch_screener({}, limit=-1)
+    assert df is not None
+    assert list(df["Ticker"]) == ["AAPL", "MSFT"]
+
+
 def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
