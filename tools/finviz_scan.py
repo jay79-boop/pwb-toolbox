@@ -372,14 +372,14 @@ def fetch_screener(
 ) -> pd.DataFrame:
     """finviz.com rebuilt its screener page as a virtualized ``fv-table_*``
     div grid (confirmed live 2026-10-29), dropping the
-    ``table.screener_table`` / ``#pageSelect`` markup finvizfinance 1.5.0
-    (the latest release on PyPI) still expects for parsing -- every preset,
-    and even a filterless call, silently came back empty. ``_FvTableOverview``
-    below overrides only the three parsing hooks finvizfinance.screener.base.Base
-    exposes for this; request building, retry/backoff, Wall detection and
-    filter validation stay the untouched upstream implementation. Defined
-    locally (not at module scope) to keep finvizfinance's import lazy, same
-    as everywhere else in this module.
+    ``table.screener_table`` / ``#pageSelect`` markup finvizfinance's own
+    parsing still expects -- every preset, and even a filterless call,
+    silently came back empty. ``_FvTableOverview`` below overrides only the
+    three parsing hooks finvizfinance.screener.base.Base exposes for this;
+    request building, retry/backoff, Wall detection and filter validation
+    stay the untouched upstream implementation. Defined locally (not at
+    module scope) to keep finvizfinance's import lazy, same as everywhere
+    else in this module.
     """
     from finvizfinance.constants import NUMBER_COL
     from finvizfinance.screener.overview import Overview
@@ -449,7 +449,13 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    result = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1's own zero-match fallback (_empty_frame) now returns
+    # an empty DataFrame instead of the None this module's callers (and the
+    # rest of this codebase) still branch on -- normalize back to None so the
+    # documented "None on 0 matches" contract holds regardless of the
+    # installed finvizfinance version.
+    return None if result is None or result.empty else result
 
 
 def _recover_industry(soup) -> str | None:

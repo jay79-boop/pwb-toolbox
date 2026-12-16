@@ -543,6 +543,10 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
 
 
 def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
+    # finvizfinance 1.7.1's own zero-match fallback (Base._empty_frame)
+    # returns an empty DataFrame, not None (confirmed live 2026-12-16) --
+    # fetch_screener must normalize that back to None, since every caller in
+    # this codebase still branches on `is None` to mean "no matches".
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
 
