@@ -542,13 +542,18 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
-def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
+def test_fetch_screener_returns_empty_frame_on_zero_matches(monkeypatch):
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
 
+    # finvizfinance>=1.7.1's own _empty_frame() returns pd.DataFrame() (not
+    # None) for a page it reports as legitimately having no results; callers
+    # here already treat `df is None or df.empty` the same way.
     empty_soup = BeautifulSoup('<div class="fv-table_body"></div>', "lxml")
     monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: empty_soup)
-    assert finviz_scan.fetch_screener({}, limit=20) is None
+    df = finviz_scan.fetch_screener({}, limit=20)
+    assert df is not None
+    assert df.empty
 
 
 def test_recover_industry_matches_finviz_renamed_href():
