@@ -509,9 +509,9 @@ _FV_TABLE_HTML = """
     <div class="fv-table_cell" data-column-id="change">-0.06%</div>
   </div>
 </div>
-<nav class="fv-table_pager">
-  <div class="fv-table_pager-pages">
-    <a aria-label="Page 1" class="fv-table_pager-page">1</a>
+<nav aria-label="Pagination" class="fv-table_pager" data-testid="table-pager">
+  <div class="fv-table_pager-nav">
+    <a aria-current="page" aria-label="Page 1" class="inline-flex border-highlight">1</a>
   </div>
 </nav>
 """
@@ -521,6 +521,69 @@ def _fv_table_soup():
     from bs4 import BeautifulSoup
 
     return BeautifulSoup(_FV_TABLE_HTML, "lxml")
+
+
+# finviz dropped the fv-table_pager-page class from each page link (confirmed
+# live 2026-12-20); only the aria-label and the fv-table_pager-nav container
+# are still there. This two-page fixture pins _get_page against exactly that
+# shape so a future class rename shows up here, offline, instead of as every
+# preset silently truncating to page 1 live.
+_FV_TABLE_PAGE1_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="AAPL">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="AAPL">
+      <a><span>AAPL</span><span>AAPL</span></a>
+    </div>
+  </div>
+</div>
+<nav aria-label="Pagination" class="fv-table_pager" data-testid="table-pager">
+  <div class="fv-table_pager-nav">
+    <a aria-current="page" aria-label="Page 1" class="inline-flex border-highlight">1</a>
+    <a aria-label="Page 2" class="inline-flex border-transparent">2</a>
+  </div>
+</nav>
+"""
+
+_FV_TABLE_PAGE2_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="MSFT">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="MSFT">
+      <a><span>MSFT</span><span>MSFT</span></a>
+    </div>
+  </div>
+</div>
+<nav aria-label="Pagination" class="fv-table_pager" data-testid="table-pager">
+  <div class="fv-table_pager-nav">
+    <a aria-label="Page 1" class="inline-flex border-transparent">1</a>
+    <a aria-current="page" aria-label="Page 2" class="inline-flex border-highlight">2</a>
+  </div>
+</nav>
+"""
+
+
+def test_fetch_screener_paginates_past_the_renamed_pager_class(monkeypatch):
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    page1 = BeautifulSoup(_FV_TABLE_PAGE1_HTML, "lxml")
+    page2 = BeautifulSoup(_FV_TABLE_PAGE2_HTML, "lxml")
+
+    def fake_scrap(url, params=None):
+        return page2 if (params or {}).get("r") == 21 else page1
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_scrap)
+    df = finviz_scan.fetch_screener({}, limit=40)
+    assert list(df["Ticker"]) == ["AAPL", "MSFT"]
 
 
 def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
