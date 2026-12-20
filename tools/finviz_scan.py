@@ -387,10 +387,16 @@ def fetch_screener(
 
     class _FvTableOverview(Overview):
         def _get_page(self, soup) -> int:
+            """finviz dropped the ``fv-table_pager-page`` class from the
+            per-page pager links (confirmed live 2026-12-20: every preset
+            silently capped at page 1/20 rows even with 100+ matches); the
+            links still carry ``aria-label="Page N"`` inside
+            ``.fv-table_pager-nav``, so match on that instead of the class.
+            """
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            for a in soup.select(".fv-table_pager-nav a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
@@ -445,6 +451,19 @@ def fetch_screener(
             if len(df) == 0:
                 return new_df
             return pd.concat([df, new_df], ignore_index=True)
+
+        def _empty_frame(self, soup):
+            """Zero matches. A real zero-match page still renders
+            ``.fv-table_header-cell`` with no ``.fv-table_row`` (confirmed
+            live 2026-12-20: ``IPO Date=Today`` + ``Market Cap.=Mega``
+            yields an empty-but-columned frame via finvizfinance 1.7.1's
+            own zero-page handling calling back into our ``_parse_table``).
+            Only a soup with no header cells at all -- no table rendered,
+            nothing to build columns from -- is reported as ``None``.
+            """
+            if self._header_cells(soup):
+                return self._parse_table(None, soup, 0)
+            return None
 
     ov = _FvTableOverview()
     if filters:
