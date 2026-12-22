@@ -369,7 +369,7 @@ def fetch_screener(
     order: str = "Ticker",
     limit: int = 100,
     ascend: bool = True,
-) -> pd.DataFrame:
+) -> pd.DataFrame | None:
     """finviz.com rebuilt its screener page as a virtualized ``fv-table_*``
     div grid (confirmed live 2026-10-29), dropping the
     ``table.screener_table`` / ``#pageSelect`` markup finvizfinance 1.5.0
@@ -449,7 +449,13 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1 (unpinned; confirmed live 2026-12-22) returns an
+    # empty-but-not-None DataFrame for a zero-match page via its own
+    # _empty_frame(), where the version this was written against returned
+    # None. Every caller (finviz_dash.py) still keys off `is None` for "no
+    # matches", so normalize here rather than at every call site.
+    return None if df is None or df.empty else df
 
 
 def _recover_industry(soup) -> str | None:
