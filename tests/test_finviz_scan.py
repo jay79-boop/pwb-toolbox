@@ -542,13 +542,81 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
+# Pager anchors dropped their "fv-table_pager-page" class too (confirmed
+# live 2026-12-23): <a aria-label="Page 2"> now carries only generic utility
+# classes, scoped by the still-stable "fv-table_pager" container. The old
+# class-scoped selector in _get_page never matched a page past 1, so every
+# preset silently capped at the first 20 rows no matter what --limit asked
+# for. This pins page-count detection (and the follow-up fetch) against the
+# real post-redesign pager markup, offline.
+_FV_TABLE_PAGE1_HTML = """
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="AAPL">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="AAPL">
+      <a><span>AAPL</span><span>AAPL</span></a>
+    </div>
+    <div class="fv-table_cell" data-column-id="company">Apple Inc</div>
+  </div>
+</div>
+<nav aria-label="Pagination" class="fv-table_pager" data-testid="table-pager">
+  <div class="fv-table_pager-nav">
+    <a aria-current="page" aria-label="Page 1" class="inline-flex h-6 items-center justify-center rounded-md border min-w-6 px-1.5 border-highlight bg-accent-subtle text-default cursor-pointer">1</a>
+    <a aria-label="Page 2" class="inline-flex h-6 items-center justify-center rounded-md border min-w-6 px-1.5 border-transparent text-link cursor-pointer hover:bg-state-hover" href="?r=21">2</a>
+  </div>
+</nav>
+"""
+_FV_TABLE_HEADER_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+  <div class="fv-table_header-cell" data-column-id="company">
+    <span class="fv-table_header-label">Company</span>
+  </div>
+</div>
+"""
+_FV_TABLE_PAGE2_HTML = """
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="MSFT">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="MSFT">
+      <a><span>MSFT</span><span>MSFT</span></a>
+    </div>
+    <div class="fv-table_cell" data-column-id="company">Microsoft Corp</div>
+  </div>
+</div>
+"""
+
+
+def test_fetch_screener_follows_pagination_past_page_one(monkeypatch):
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    def fake_web_scrap(url, params=None):
+        html = _FV_TABLE_HEADER_HTML + (
+            _FV_TABLE_PAGE2_HTML if (params or {}).get("r") else _FV_TABLE_PAGE1_HTML
+        )
+        return BeautifulSoup(html, "lxml")
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_web_scrap)
+    df = finviz_scan.fetch_screener({}, limit=100)
+    assert df is not None
+    assert list(df["Ticker"]) == ["AAPL", "MSFT"]
+
+
 def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
 
     empty_soup = BeautifulSoup('<div class="fv-table_body"></div>', "lxml")
     monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: empty_soup)
-    assert finviz_scan.fetch_screener({}, limit=20) is None
+    # finvizfinance 1.7.1 (vs the 1.5.0 this was first pinned against) added
+    # its own _empty_frame() helper, which returns an empty DataFrame here
+    # instead of None -- confirmed live 2026-12-23 (a Market Cap./Price combo
+    # with zero real matches). Every caller in this file already treats the
+    # two the same way (`df is None or df.empty`), so this is a library
+    # contract change, not a functional regression -- accept either shape.
+    df = finviz_scan.fetch_screener({}, limit=20)
+    assert df is None or df.empty
 
 
 def test_recover_industry_matches_finviz_renamed_href():

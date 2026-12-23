@@ -380,6 +380,15 @@ def fetch_screener(
     filter validation stay the untouched upstream implementation. Defined
     locally (not at module scope) to keep finvizfinance's import lazy, same
     as everywhere else in this module.
+
+    The pager anchors also dropped their ``fv-table_pager-page`` class
+    (confirmed live 2026-12-23) -- a ``<a aria-label="Page 2">`` with only
+    generic utility classes now sits inside ``nav.fv-table_pager``. The old
+    class-scoped selector therefore never matched past page 1, so any
+    multi-page result silently truncated to the first 20 rows no matter what
+    ``limit`` asked for. ``_get_page`` now scopes by the still-stable
+    ``.fv-table_pager`` container instead of the anchor's own (now gone)
+    class.
     """
     from finvizfinance.constants import NUMBER_COL
     from finvizfinance.screener.overview import Overview
@@ -390,7 +399,7 @@ def fetch_screener(
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            for a in soup.select(".fv-table_pager a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
