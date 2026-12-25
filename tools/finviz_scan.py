@@ -389,8 +389,16 @@ def fetch_screener(
         def _get_page(self, soup) -> int:
             if soup.select_one(".fv-table_row") is None:
                 return 0
+            # finviz dropped the `fv-table_pager-page` class from these <a>
+            # tags (confirmed live 2026-12-25); the `aria-label="Page N"` and
+            # the `data-testid="table-pager-pages"` wrapper around them are
+            # unchanged, so select on those instead. Without this, every
+            # fetch silently capped at one page (20 rows) no matter what
+            # `limit` asked for -- no error, just quietly too few rows.
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            for a in soup.select(
+                "[data-testid='table-pager-pages'] a[aria-label^='Page ']"
+            ):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
@@ -449,7 +457,14 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    df = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1 (unpinned in requirements.txt; 1.5.0 at the time the
+    # class above was written) changed its own zero-match, no-table-at-all
+    # shape from None to a columnless empty DataFrame -- normalize back to
+    # None so every caller's `df is None` check still means what it did.
+    if df is not None and df.empty and len(df.columns) == 0:
+        return None
+    return df
 
 
 def _recover_industry(soup) -> str | None:
