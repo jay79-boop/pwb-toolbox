@@ -542,6 +542,70 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
+_FV_TABLE_PAGE1_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="AAPL">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="AAPL">
+      <a><span>AAPL</span></a>
+    </div>
+  </div>
+</div>
+<nav class="fv-table_pager">
+  <div data-testid="table-pager-pages">
+    <a aria-label="Previous page"></a>
+    <a aria-label="Page 1">1</a>
+    <a aria-label="Page 2" href="?r=21">2</a>
+  </div>
+</nav>
+"""
+
+_FV_TABLE_PAGE2_HTML = """
+<div class="fv-table_header-row">
+  <div class="fv-table_header-cell" data-column-id="ticker">
+    <span class="fv-table_header-label">Ticker</span>
+  </div>
+</div>
+<div class="fv-table_body">
+  <div class="fv-table_row" data-row-key="MSFT">
+    <div class="fv-table_cell" data-column-id="ticker" data-ticker="MSFT">
+      <a><span>MSFT</span></a>
+    </div>
+  </div>
+</div>
+<nav class="fv-table_pager">
+  <div data-testid="table-pager-pages">
+    <a aria-label="Page 1" href="?r=1">1</a>
+    <a aria-label="Page 2">2</a>
+  </div>
+</nav>
+"""
+
+
+def test_fetch_screener_follows_pager_without_the_old_page_link_class(monkeypatch):
+    """finviz dropped the `fv-table_pager-page` class from the pager's <a>
+    tags (confirmed live 2026-12-25), keeping only `aria-label="Page N"`
+    inside a `data-testid="table-pager-pages"` wrapper. Pin that the fetch
+    still walks every page instead of silently stopping after page 1 (20
+    rows) no matter how high `limit` was set -- the bug this regression
+    test caught."""
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    soups = [
+        BeautifulSoup(_FV_TABLE_PAGE1_HTML, "lxml"),
+        BeautifulSoup(_FV_TABLE_PAGE2_HTML, "lxml"),
+    ]
+    monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: soups.pop(0))
+    monkeypatch.setattr(fv_base, "sleep", lambda secs: None)
+    df = finviz_scan.fetch_screener({}, limit=40)
+    assert list(df["Ticker"]) == ["AAPL", "MSFT"]
+
+
 def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
