@@ -551,6 +551,37 @@ def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
     assert finviz_scan.fetch_screener({}, limit=20) is None
 
 
+# finviz also dropped the "fv-table_pager-page" class from the pager's
+# page-number anchors while keeping their aria-label (confirmed live
+# 2026-12-27) -- every multi-page preset silently truncated to page 1 (20
+# rows) because _get_page's class-qualified selector matched nothing and
+# fell back to "1 page". Pins the real anchor shape (no per-link class,
+# aria-label="Page N", inside nav.fv-table_pager) so that regresses loudly.
+_FV_TABLE_MULTIPAGE_PAGER = """
+<nav class="fv-table_pager" aria-label="Pagination">
+  <div class="fv-table_pager-nav">
+    <a aria-label="Page 1" href="?r=1">1</a>
+    <a aria-label="Page 2" href="?r=21">2</a>
+    <a aria-label="Page 3" href="?r=41">3</a>
+    <a aria-label="Next page" href="?r=21"></a>
+  </div>
+</nav>
+"""
+
+
+def test_fetch_screener_counts_pages_from_unclassed_pager_anchors(monkeypatch):
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    page1 = BeautifulSoup(_FV_TABLE_HTML + _FV_TABLE_MULTIPAGE_PAGER, "lxml")
+    page2 = BeautifulSoup(_FV_TABLE_HTML, "lxml")  # page 2+: no pager needed
+    pages = iter([page1, page2, page2])
+    monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: next(pages))
+    df = finviz_scan.fetch_screener({}, limit=-1)
+    # 3 pages fetched (1 real + 2 stubbed repeats of the same 2-row page)
+    assert len(df) == 6
+
+
 def test_recover_industry_matches_finviz_renamed_href():
     from bs4 import BeautifulSoup
 

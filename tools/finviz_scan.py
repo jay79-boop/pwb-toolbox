@@ -380,6 +380,13 @@ def fetch_screener(
     filter validation stay the untouched upstream implementation. Defined
     locally (not at module scope) to keep finvizfinance's import lazy, same
     as everywhere else in this module.
+
+    finviz also dropped the ``fv-table_pager-page`` class from the pager's
+    page-number anchors (confirmed live 2026-12-27) while keeping their
+    ``aria-label="Page N"`` -- every multi-page preset silently truncated to
+    the first page (20 rows) instead of erroring, because ``_get_page``'s
+    class-qualified selector matched nothing and fell back to "1 page".
+    Scoped off ``nav.fv-table_pager`` instead, which finviz kept.
     """
     from finvizfinance.constants import NUMBER_COL
     from finvizfinance.screener.overview import Overview
@@ -390,7 +397,7 @@ def fetch_screener(
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            for a in soup.select("nav.fv-table_pager a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
@@ -449,7 +456,12 @@ def fetch_screener(
     ov = _FvTableOverview()
     if filters:
         ov.set_filter(filters_dict=filters)
-    return ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    result = ov.screener_view(order=order, limit=limit, ascend=ascend, verbose=0)
+    # finvizfinance 1.7.1's Base.screener_view returns an empty DataFrame
+    # (not None) for zero matches (confirmed live 2026-12-27); every caller
+    # in this repo already checks `df is None` for that case, so normalize
+    # here rather than touch every call site.
+    return None if result is None or result.empty else result
 
 
 def _recover_industry(soup) -> str | None:
