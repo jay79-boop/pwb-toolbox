@@ -542,13 +542,52 @@ def test_fetch_screener_parses_the_new_fv_table_markup(monkeypatch):
     assert df["Change %"].tolist() == ["-0.94%", "-0.06%"]  # left as a raw string
 
 
-def test_fetch_screener_returns_none_on_zero_matches(monkeypatch):
+def test_fetch_screener_paginates_past_page_one(monkeypatch):
+    # finviz dropped the "fv-table_pager-page" class from the pager's <a>
+    # tags (confirmed live 2026-12-28) while keeping aria-label="Page N" --
+    # the old class-qualified selector matched nothing, so _get_page always
+    # fell back to its `last = 1` default and every screener call silently
+    # truncated to the first page (20 rows) regardless of `limit`. This pins
+    # the fix against finviz's current (class-less) pager markup.
+    import finvizfinance.screener.base as fv_base
+    from bs4 import BeautifulSoup
+
+    page_one = _FV_TABLE_HTML.replace(
+        '<a aria-label="Page 1" class="fv-table_pager-page">1</a>',
+        '<a aria-label="Page 1">1</a><a aria-label="Page 2">2</a>',
+    )
+    page_two = _FV_TABLE_HTML.replace(
+        '<a aria-label="Page 1" class="fv-table_pager-page">1</a>',
+        '<a aria-label="Page 1">1</a><a aria-label="Page 2">2</a>',
+    ).replace("AAPL", "NVDA").replace("MSFT", "GOOGL")
+
+    pages = [BeautifulSoup(page_one, "lxml"), BeautifulSoup(page_two, "lxml")]
+
+    def fake_web_scrap(url, params=None):
+        return pages.pop(0)
+
+    monkeypatch.setattr(fv_base, "web_scrap", fake_web_scrap)
+    df = finviz_scan.fetch_screener({}, limit=40)  # > one page's worth (20)
+    assert df is not None
+    assert list(df["Ticker"]) == ["AAPL", "MSFT", "NVDA", "GOOGL"]
+
+
+def test_fetch_screener_returns_empty_frame_on_zero_matches(monkeypatch):
+    # fetch_screener is a thin passthrough to finvizfinance's screener_view,
+    # whose own _empty_frame docstring calls a soup with no results table at
+    # all "the legitimate no-results shape" and returns pd.DataFrame() --
+    # never None (confirmed live against finviz.com on 2026-12-28: an
+    # impossible filter combo there comes back as an empty, columned
+    # DataFrame, not None either). All of this module's own callers already
+    # check `df is None or df.empty`, so the two are handled identically.
     import finvizfinance.screener.base as fv_base
     from bs4 import BeautifulSoup
 
     empty_soup = BeautifulSoup('<div class="fv-table_body"></div>', "lxml")
     monkeypatch.setattr(fv_base, "web_scrap", lambda url, params=None: empty_soup)
-    assert finviz_scan.fetch_screener({}, limit=20) is None
+    result = finviz_scan.fetch_screener({}, limit=20)
+    assert result is not None
+    assert result.empty
 
 
 def test_recover_industry_matches_finviz_renamed_href():
