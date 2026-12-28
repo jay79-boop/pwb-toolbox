@@ -128,6 +128,8 @@ duplicate that list here — it went stale three times.
   Never bare `black .`: it would rewrite `pwb_toolbox_legacy/` and the vendored
   skill under `.claude/skills/`. The pin in `requirements-dev.txt` is
   deliberate; bump it and reformat in the same commit.
+- **Before writing a Finviz fix, list open PRs.** If one already covers it,
+  report that PR instead of writing another.
 - **Do not pin a test count in this file.** Every branch adding a test would
   touch that line, so any two open PRs collide on it.
 - Tests must not need network or a live broker. `ib_insync` runs against a
