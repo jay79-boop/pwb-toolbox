@@ -390,7 +390,13 @@ def fetch_screener(
             if soup.select_one(".fv-table_row") is None:
                 return 0
             last = 1
-            for a in soup.select("a.fv-table_pager-page[aria-label^='Page ']"):
+            # finviz dropped the "fv-table_pager-page" class from these <a>
+            # tags (confirmed live 2026-12-28) -- the old selector matched
+            # nothing, so every screener call silently stopped after page 1,
+            # truncating any preset with more than one page of matches down
+            # to 20 rows regardless of `limit`. aria-label is still "Page N";
+            # scope to nav.fv-table_pager (unchanged) instead of the class.
+            for a in soup.select("nav.fv-table_pager a[aria-label^='Page ']"):
                 try:
                     last = max(last, int(a.get("aria-label", "").rsplit(" ", 1)[-1]))
                 except ValueError:
