@@ -556,10 +556,14 @@ def test_fetch_screener_paginates_past_page_one(monkeypatch):
         '<a aria-label="Page 1" class="fv-table_pager-page">1</a>',
         '<a aria-label="Page 1">1</a><a aria-label="Page 2">2</a>',
     )
-    page_two = _FV_TABLE_HTML.replace(
-        '<a aria-label="Page 1" class="fv-table_pager-page">1</a>',
-        '<a aria-label="Page 1">1</a><a aria-label="Page 2">2</a>',
-    ).replace("AAPL", "NVDA").replace("MSFT", "GOOGL")
+    page_two = (
+        _FV_TABLE_HTML.replace(
+            '<a aria-label="Page 1" class="fv-table_pager-page">1</a>',
+            '<a aria-label="Page 1">1</a><a aria-label="Page 2">2</a>',
+        )
+        .replace("AAPL", "NVDA")
+        .replace("MSFT", "GOOGL")
+    )
 
     pages = [BeautifulSoup(page_one, "lxml"), BeautifulSoup(page_two, "lxml")]
 
